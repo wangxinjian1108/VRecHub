@@ -27,6 +27,7 @@
 | scene-edit-models-v2 | `ghcr.io/wangxinjian1108/scene-edit-models-v2` | 12.8 | 2.7.0 / 2.8.0 / GVHMR | 聚合 SkinTokens / Qwen3-VL / GVHMR / Motion2MixamoRig | 场景编辑 v2：在 v1 基础上增加 GVHMR 推理环境（`gvhmr`）与 Motion2MixamoRig（`m2mr`），不含模型权重 |
 | scene-edit-models-v3 | `ghcr.io/wangxinjian1108/scene-edit-models-v3` | 12.8 | 2.5.1 / 2.7.0 / 2.8.0 / GVHMR | 聚合 SkinTokens / Qwen3-VL / GVHMR / Motion2MixamoRig / Kimodo | 场景编辑 v3：在 v2 基础上增加 Kimodo（`kimodo` 环境，transformers 5.1.0），不含模型权重 |
 | scene-edit-models-v4 | `ghcr.io/wangxinjian1108/scene-edit-models-v4` | 12.8 | 2.5.1 / 2.6.0 / 2.7.0 / 2.8.0 / GVHMR | 聚合 SkinTokens / Kimodo / GVHMR / TRELLIS.2（含 v3 全部组件） | 场景编辑 v4：在 v3 基础上增加 TRELLIS.2（`trellis2` 环境：image-to-3D，含 flash-attn / nvdiffrast / o-voxel 等扩展），不含模型权重 |
+| scene-reconstruction-agent-v1 | `ghcr.io/wangxinjian1108/scene-reconstruction-agent-v1` | 12.4 | — | [使用文档](docs/usage/scene-reconstruction-agent-v1.md) | Blender 4.5 LTS、OpenUSD、FFmpeg、COLMAP、Codex / Gemini CLI；基础版 `latest`、Notebook `dev`、工具版 `tools`、工具 Notebook `tools-dev`；无模型推理及权重 |
 | SkinTokens | `ghcr.io/wangxinjian1108/skintokens` | 12.8 | 2.7.0 | [arXiv:2602.04805](https://arxiv.org/abs/2602.04805) | SkinTokens/TokenRig：统一自回归绑定，单张网格直接生成骨架层级 + 逐顶点蒙皮权重 (VAST-AI / Tripo) |
 | StreamVGGT | `ghcr.io/wangxinjian1108/streamvggt` | 12.1 | 2.3.1 | [arXiv:2507.11539](https://arxiv.org/abs/2507.11539) | 实时流式 4D 视觉几何感知 |
 | SurroundNEXO | `ghcr.io/wangxinjian1108/surroundnexo` | 12.6 | latest | [arXiv:2606.16960](https://arxiv.org/abs/2606.16960) | 自动驾驶环视低重叠场景的自我中心度量深度，前馈式跨视角一致几何 (SJTU AI + Hello Inc.) |
@@ -37,4 +38,4 @@
 | vrec-models-v1 | `ghcr.io/wangxinjian1108/vrec-models-v1` | 12.8 | mixed | 聚合多模型，参考各成员论文 | 聚合推理镜像：Fast-FoundationStereo + Pi3 + vggt-omega + sam3，4 个独立 conda env 共存于一镜像 |
 | ZipMap | `ghcr.io/wangxinjian1108/zipmap` | 12.6 | 2.6.0 | [arXiv:2603.04385](https://arxiv.org/abs/2603.04385) | 线性时间有状态 3D 重建 (Google Research) |
 
-共 34 个镜像，23 篇独立论文（聚合镜像中的 CHOIS、OMOMO 等论文另见各模型仓库）。
+共 35 个镜像，23 篇独立论文（聚合镜像中的 CHOIS、OMOMO 等论文另见各模型仓库）。
