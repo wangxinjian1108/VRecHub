@@ -13,6 +13,11 @@ on:
       - 'docker/apps/scene-reconstruction-agent-v1/**'
       - '.github/workflows/docker-scene-reconstruction-agent-v1.yml'
   workflow_dispatch:
+    inputs:
+      publish_aliases:
+        description: Publish the four rolling tags after all checks pass
+        type: boolean
+        default: false
 
 concurrency:
   group: scene-reconstruction-agent-v1-${{ github.ref }}
@@ -72,7 +77,8 @@ jobs:
       - name: Test Blender, video, export and both Notebook entrypoints
         run: |
           docker run --rm --entrypoint bash "$IMAGE:sha-$REV" -ec '! command -v scene && test ! -d /opt/scene-agent'
-          docker run --rm -i --entrypoint bash "$IMAGE:tools-sha-$REV" < "$APP/smoke-tools.sh"
+          docker run --rm --entrypoint bash -v "$PWD/$APP/smoke-tools.sh:/tmp/smoke-tools.sh:ro" \
+            "$IMAGE:tools-sha-$REV" /tmp/smoke-tools.sh
           for variant in dev tools-dev; do
             bash "$APP/smoke-notebook.sh" "$IMAGE:$variant-sha-$REV" "$variant"
           done
@@ -95,6 +101,7 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           HUB: ${{ secrets.DOCKERHUB_USERNAME }}
+          PUBLISH_ALIASES: ${{ github.ref == 'refs/heads/master' || (github.event_name == 'workflow_dispatch' && inputs.publish_aliases) }}
         run: |
           registries=("$IMAGE")
           if [[ -n $HUB ]]; then registries+=("$HUB/scene-reconstruction-agent-v1"); fi
@@ -104,7 +111,7 @@ jobs:
               if [[ $variant == latest ]]; then prefix=''; fi
               source="$IMAGE:${prefix}sha-$REV"
               tags=("${prefix}sha-$REV")
-              if [[ $GITHUB_REF == refs/heads/master ]]; then tags+=("$variant"); fi
+              if [[ $PUBLISH_ALIASES == true ]]; then tags+=("$variant"); fi
               if [[ $GITHUB_REF_TYPE == tag ]]; then tags+=("${prefix}${GITHUB_REF_NAME#v}"); fi
               for tag in "${tags[@]}"; do
                 if [[ $source != "$repo:$tag" ]]; then docker tag "$source" "$repo:$tag"; fi
