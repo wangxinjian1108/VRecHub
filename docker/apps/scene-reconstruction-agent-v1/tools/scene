@@ -1,0 +1,156 @@
+#!/opt/envs/scene/bin/python
+import argparse
+import json
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+def positive(value):
+    if int(value) < 1:
+        raise argparse.ArgumentTypeError('expected a positive integer')
+    return int(value)
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description='Independent scene utilities. See /opt/scene-agent/ENV_GUIDE.md.')
+    commands = parser.add_subparsers(dest='command', required=True)
+    frames = commands.add_parser('frames', help='Extract selected zero-based video frames into a new directory')
+    frames.add_argument('video', type=Path)
+    frames.add_argument('output', type=Path)
+    frames.add_argument('--indices', nargs='+', type=int, required=True)
+    compare = commands.add_parser('compare', help='Write a side-by-side comparison or alpha overlay')
+    compare.add_argument('reference', type=Path)
+    compare.add_argument('preview', type=Path)
+    compare.add_argument('output', type=Path)
+    compare.add_argument('--overlay', type=float, metavar='ALPHA')
+    for name, help_text in [
+        ('inspect', 'Write world transforms, bounds, cameras and materials to JSON'),
+        ('check', 'Audit a scene and write errors and warnings to JSON'),
+        ('preview', 'Render a PNG using Cycles'),
+        ('export', 'Audit and export into a new directory for UE'),
+    ]:
+        sub = commands.add_parser(name, help=help_text)
+        sub.add_argument('blend', type=Path)
+        sub.add_argument('output', type=Path)
+        if name != 'export':
+            sub.add_argument('--frame', type=int)
+        if name == 'preview':
+            view = sub.add_mutually_exclusive_group()
+            view.add_argument('--view', choices=['top', 'iso'])
+            view.add_argument('--camera', help='Named camera; default is the active camera')
+            sub.add_argument('--device', choices=['OPTIX', 'CUDA', 'CPU'], default='OPTIX')
+            sub.add_argument('--samples', type=positive, default=4)
+            sub.add_argument('--width', type=positive, default=640)
+        if name in ('check', 'export'):
+            sub.add_argument('--strict', action='store_true', help='Fail on warnings as well as errors')
+        if name == 'export':
+            sub.add_argument('--format', choices=['usdc', 'glb', 'fbx'], default='usdc')
+            sub.add_argument('--animation', action='store_true', help='Export the scene frame range')
+    args = parser.parse_args()
+    if args.command == 'frames' and min(args.indices) < 0:
+        parser.error('frame indices start at 0')
+    if args.command == 'compare' and args.overlay is not None and not 0 <= args.overlay <= 1:
+        parser.error('overlay alpha must be in [0,1]')
+    if args.command in ('inspect', 'check', 'preview'):
+        suffix = '.png' if args.command == 'preview' else '.json'
+        if args.output.suffix.lower() != suffix:
+            parser.error(f'expected {suffix} output')
+    return args
+
+
+def extract_frames(args, folder):
+    import av
+    remaining = set(args.indices)
+    times = {}
+    with av.open(str(args.video)) as video:
+        for i, frame in enumerate(video.decode(video=0)):
+            if i in remaining:
+                frame.to_image().save(folder / f'{i:06d}.png')
+                times[i] = frame.time
+                remaining.remove(i)
+                if not remaining:
+                    break
+    if remaining:
+        raise ValueError(f'frames outside the video: {sorted(remaining)}')
+    (folder / 'seconds.json').write_text(json.dumps(times, indent=2))
+
+
+def compare(args):
+    from PIL import Image, ImageOps
+    a = Image.open(args.reference).convert('RGB')
+    b = Image.open(args.preview).convert('RGB')
+    if args.overlay is not None:
+        if a.width * b.height != b.width * a.height:
+            raise ValueError('overlay requires matching aspect ratios')
+        result = Image.blend(a, b.resize(a.size, Image.Resampling.LANCZOS), args.overlay)
+    else:
+        result = Image.new('RGB', (2 * a.width, a.height))
+        result.paste(a)
+        result.paste(ImageOps.pad(b, a.size), (a.width, 0))
+    result.save(args.output)
+
+
+def blender(args, output):
+    script = Path(__file__).resolve().with_name('blender_tasks.py')
+    options = dict(vars(args), output=str(output))
+    del options['blend']
+    subprocess.run(['blender', '-b', '--factory-startup', '--disable-autoexec',
+                    str(args.blend.resolve(strict=True)), '--python-exit-code', '1',
+                    '--python', str(script), '--', json.dumps(options)], check=True)
+
+
+def validate_usd(path):
+    from pxr import Usd, UsdGeom, UsdUtils
+    stage = Usd.Stage.Open(str(path))
+    layers, assets, missing = UsdUtils.ComputeAllDependencies(str(path))
+    external = [str(p) for p in [*assets, *(layer.realPath for layer in layers)]
+                if not Path(p).resolve().is_relative_to(path.parent)]
+    if missing or external:
+        raise ValueError(f'USD unresolved: {missing}; outside export: {external}')
+    if UsdGeom.GetStageUpAxis(stage) != 'Z' or UsdGeom.GetStageMetersPerUnit(stage) != 1:
+        raise ValueError('expected Z-up and metersPerUnit=1')
+    meshes = sum(prim.IsA(UsdGeom.Mesh) for prim in stage.Traverse())
+    if not meshes:
+        raise ValueError('no mesh in exported USD')
+    return {'upAxis': 'Z', 'metersPerUnit': 1, 'meshes': meshes, 'assets': len(assets)}
+
+
+def export(args, folder):
+    path = folder / f'scene.{args.format}'
+    blender(args, path)
+    if not path.is_file() or not path.stat().st_size:
+        raise ValueError('exporter did not create a scene')
+    manifest = {'scene': path.name, 'animation': args.animation}
+    if args.format == 'usdc':
+        manifest['usd'] = validate_usd(path)
+    (folder / 'manifest.json').write_text(json.dumps(manifest, indent=2))
+    (folder / 'READY').touch()
+
+
+def main():
+    args = parse_args()
+    out = args.output.absolute()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if args.command in ('export', 'frames'):
+        if out.exists():
+            raise FileExistsError(f'choose a new output directory: {out}')
+        with tempfile.TemporaryDirectory(dir=out.parent, prefix='.scene-') as tmp:
+            folder = Path(tmp).resolve()
+            if args.command == 'export':
+                export(args, folder)
+            else:
+                extract_frames(args, folder)
+            folder.chmod(0o755)
+            folder.rename(out)
+    elif args.command == 'compare':
+        compare(args)
+    else:
+        blender(args, out)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(f'scene: {exc}')

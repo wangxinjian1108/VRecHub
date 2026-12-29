@@ -1,0 +1,5 @@
+**
+!docker/
+!docker/apps/
+!docker/apps/scene-reconstruction-agent-v1/
+!docker/apps/scene-reconstruction-agent-v1/requirements.txt

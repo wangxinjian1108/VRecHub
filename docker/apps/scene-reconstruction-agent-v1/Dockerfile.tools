@@ -1,0 +1,7 @@
+# syntax=docker/dockerfile:1
+ARG BASE_IMAGE=ghcr.io/wangxinjian1108/scene-reconstruction-agent-v1:latest
+FROM ${BASE_IMAGE}
+
+COPY docker/apps/scene-reconstruction-agent-v1/tools/ /opt/scene-agent/
+RUN chmod +x /opt/scene-agent/scene && ln -s /opt/scene-agent/scene /usr/local/bin/scene \
+    && scene --help

@@ -1,0 +1,114 @@
+name: Docker – scene-reconstruction-agent-v1
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*.*.*']
+    paths:
+      - 'docker/apps/scene-reconstruction-agent-v1/**'
+      - '.github/workflows/docker-scene-reconstruction-agent-v1.yml'
+  pull_request:
+    branches: [master]
+    paths:
+      - 'docker/apps/scene-reconstruction-agent-v1/**'
+      - '.github/workflows/docker-scene-reconstruction-agent-v1.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: scene-reconstruction-agent-v1-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP: docker/apps/scene-reconstruction-agent-v1
+  IMAGE: ghcr.io/${{ github.repository_owner }}/scene-reconstruction-agent-v1
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Free space on the hosted runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/share/swift
+          df -h /
+      - uses: docker/setup-docker-action@v4
+        with:
+          daemon-config: '{"features":{"containerd-snapshotter":true}}'
+      - uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker
+      - name: Identify the common base
+        run: echo "REV=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+      - name: Build runtime once on the Actions runner
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ env.APP }}/Dockerfile
+          load: true
+          provenance: false
+          tags: ${{ env.IMAGE }}:sha-${{ env.REV }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=scene-reconstruction-agent-v1
+          cache-to: type=gha,scope=scene-reconstruction-agent-v1,mode=min,ignore-error=true
+      - name: Derive tools and both Notebook variants from this revision
+        run: |
+          derive() {
+            docker buildx build --load --provenance=false --build-arg "BASE_IMAGE=$IMAGE:$1-sha-$REV" \
+              --file "$APP/Dockerfile.$2" --tag "$IMAGE:$3-sha-$REV" .
+          }
+          docker tag "$IMAGE:sha-$REV" "$IMAGE:runtime-sha-$REV"
+          derive runtime tools tools
+          derive runtime dev dev
+          derive tools dev tools-dev
+          docker image ls "$IMAGE"
+      - name: Test Blender, video, export and both Notebook entrypoints
+        run: |
+          docker run --rm --entrypoint bash "$IMAGE:sha-$REV" -ec '! command -v scene && test ! -d /opt/scene-agent'
+          docker run --rm -i --entrypoint bash "$IMAGE:tools-sha-$REV" < "$APP/smoke-tools.sh"
+          for variant in dev tools-dev; do
+            bash "$APP/smoke-notebook.sh" "$IMAGE:$variant-sha-$REV" "$variant"
+          done
+      - name: Login to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Login to Docker Hub
+        env:
+          HUB: ${{ secrets.DOCKERHUB_USERNAME }}
+        if: github.event_name != 'pull_request' && env.HUB != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Publish tested images
+        if: github.event_name != 'pull_request'
+        env:
+          HUB: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          registries=("$IMAGE")
+          if [[ -n $HUB ]]; then registries+=("$HUB/scene-reconstruction-agent-v1"); fi
+          for repo in "${registries[@]}"; do
+            for variant in latest dev tools tools-dev; do
+              prefix="${variant}-"
+              if [[ $variant == latest ]]; then prefix=''; fi
+              source="$IMAGE:${prefix}sha-$REV"
+              tags=("${prefix}sha-$REV")
+              if [[ $GITHUB_REF == refs/heads/master ]]; then tags+=("$variant"); fi
+              if [[ $GITHUB_REF_TYPE == tag ]]; then tags+=("${prefix}${GITHUB_REF_NAME#v}"); fi
+              for tag in "${tags[@]}"; do
+                if [[ $source != "$repo:$tag" ]]; then docker tag "$source" "$repo:$tag"; fi
+                docker push "$repo:$tag"
+              done
+            done
+          done

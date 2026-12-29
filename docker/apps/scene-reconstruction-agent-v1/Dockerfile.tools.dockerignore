@@ -1,0 +1,8 @@
+**
+!docker/
+!docker/apps/
+!docker/apps/scene-reconstruction-agent-v1/
+!docker/apps/scene-reconstruction-agent-v1/tools/
+!docker/apps/scene-reconstruction-agent-v1/tools/scene
+!docker/apps/scene-reconstruction-agent-v1/tools/blender_tasks.py
+!docker/apps/scene-reconstruction-agent-v1/tools/ENV_GUIDE.md

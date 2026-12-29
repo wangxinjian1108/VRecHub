@@ -1,0 +1,53 @@
+# syntax=docker/dockerfile:1
+ARG BASE_IMAGE=ghcr.io/wangxinjian1108/scene-reconstruction-agent-v1:latest
+FROM ${BASE_IMAGE}
+
+ARG S6_VERSION=3.2.0.2
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        openssh-server sudo htop wget procps build-essential cmake \
+    && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_* \
+    && for arch in noarch x86_64; do \
+        curl -fsSL --retry 5 "https://github.com/just-containers/s6-overlay/releases/download/v${S6_VERSION}/s6-overlay-${arch}.tar.xz" -o "/tmp/${arch}.tar.xz" || exit 1; \
+    done \
+    && echo '6dbcde158a3e78b9bb141d7bcb5ccb421e563523babbe2c64470e76f4fd02dae  /tmp/noarch.tar.xz' | sha256sum -c - \
+    && echo '59289456ab1761e277bd456a95e737c06b03ede99158beb24f12b165a904f478  /tmp/x86_64.tar.xz' | sha256sum -c - \
+    && tar -C / -Jxpf /tmp/noarch.tar.xz && tar -C / -Jxpf /tmp/x86_64.tar.xz \
+    && rm /tmp/noarch.tar.xz /tmp/x86_64.tar.xz
+
+RUN python -m pip install --no-cache-dir jupyterlab==4.5.6 ipywidgets==8.1.9 \
+    && python -m pip check && jupyter lab --version
+
+ENV NB_USER=jovyan NB_UID=1000 NB_GID=100 HOME=/home/jovyan SHELL=/bin/bash \
+    NB_PREFIX=/ JUPYTER_PORT=8888 SSH_PORT=22
+RUN useradd -m -s /bin/bash -u "$NB_UID" -g "$NB_GID" "$NB_USER" \
+    && install -d -m 700 -o "$NB_UID" -g "$NB_GID" "$HOME/.ssh" \
+    && echo 'jovyan ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/jovyan \
+    && chmod 0440 /etc/sudoers.d/jovyan \
+    && printf '%s\n' 'PermitRootLogin no' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' \
+        'PubkeyAuthentication yes' 'AllowUsers jovyan' > /etc/ssh/sshd_config.d/00-scene.conf \
+    && printf '%s\n' 'export VIRTUAL_ENV=/opt/envs/scene' 'export PATH=$VIRTUAL_ENV/bin:/opt/blender:/usr/local/bin:$PATH' > /etc/profile.d/scene.sh
+
+COPY <<'EOF' /etc/services.d/jupyter/run
+#!/command/with-contenv bash
+set -eu
+cd "${JUPYTER_ROOT:-$HOME}"
+args=()
+if [[ ${NB_TRUST_PROXY:-0} == 1 && -z ${JUPYTER_TOKEN:-} ]]; then
+    args+=(--IdentityProvider.token=)
+fi
+exec /command/s6-setuidgid "$NB_USER" jupyter lab --no-browser --ip=0.0.0.0 \
+    --port="$JUPYTER_PORT" --ServerApp.port_retries=0 --ServerApp.root_dir="$PWD" \
+    --ServerApp.base_url="${NB_PREFIX:-/}" "${args[@]}"
+EOF
+
+COPY <<'EOF' /etc/services.d/ssh/run
+#!/command/with-contenv bash
+set -eu
+mkdir -p /run/sshd
+ssh-keygen -A
+exec /usr/sbin/sshd -D -e -p "$SSH_PORT"
+EOF
+RUN chmod +x /etc/services.d/*/run
+WORKDIR /home/jovyan
+EXPOSE 8888 22
+ENTRYPOINT ["/init"]
