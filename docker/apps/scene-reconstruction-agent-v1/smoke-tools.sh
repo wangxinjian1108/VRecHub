@@ -7,7 +7,7 @@ bpy.context.scene.frame_end = 3
 bpy.ops.wm.save_as_mainfile(filepath="cube.blend")
 bpy.data.objects["Cube"].scale.x = -2
 bpy.ops.wm.save_as_mainfile(filepath="scaled.blend")'
-ffmpeg -loglevel error -f lavfi -i testsrc2=s=128x72:r=3:d=1 clip.mp4
+ffmpeg -nostdin -loglevel error -f lavfi -i testsrc2=s=128x72:r=3:d=1 clip.mp4
 scene frames clip.mp4 frames --indices 0 2
 scene inspect cube.blend objects.json
 jq -e '.objects[] | select(.name == "Cube") | .dimensions == [2,2,2]' objects.json
